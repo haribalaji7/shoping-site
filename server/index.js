@@ -163,6 +163,12 @@ app.get('/api/ops/logs', optionalAuth, requireOps, (_req, res) => {
   res.json({ logs: opsLogs });
 });
 
+app.post('/api/cart/log', (req, res) => {
+  const { productId, name, variantName, quantity } = req.body || {};
+  recordOpsLog('info', `Cart updated: item=${name || productId} (${variantName || 'default'}) qty=${quantity || 1}`);
+  res.json({ ok: true });
+});
+
 app.get('/api/ops/metrics', optionalAuth, requireOps, (_req, res) => {
   const sorted = [...opsState.latencies].sort((a, b) => a - b);
   const p95 = sorted.length ? sorted[Math.floor(sorted.length * 0.95)] : 0;

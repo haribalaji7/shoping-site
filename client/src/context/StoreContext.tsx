@@ -86,6 +86,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   };
 
   const addToCart = (item: CartItem) => {
+    apiFetch('/cart/log', {
+      method: 'POST',
+      body: JSON.stringify({
+        productId: item.productId,
+        name: item.name,
+        variantName: item.variantName,
+        quantity: item.quantity
+      })
+    }).catch(() => {});
     setCart((prev) => {
       const existing = prev.find((i) => i.variantId === item.variantId);
       if (existing) {
