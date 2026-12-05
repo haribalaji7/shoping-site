@@ -15,9 +15,10 @@ export function HomePage() {
       apiFetch<any[]>('/products?featured=true')
     ])
       .then(([cats, prods]) => {
-        setCategories(cats);
-        setFeatured(prods);
+        setCategories(Array.isArray(cats) ? cats : []);
+        setFeatured(Array.isArray(prods) ? prods : []);
       })
+      .catch(() => {})
       .finally(() => setLoading(false));
   }, []);
 
