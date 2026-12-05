@@ -1,0 +1,31 @@
+services:
+  server:
+    build: ./server
+    container_name: monolith-api
+    ports:
+      - "4000:4000"
+    environment:
+      - PORT=4000
+      - JWT_SECRET=${JWT_SECRET:-monolith_dev_secret_change_in_prod}
+      - SENTINEL_API_KEY=${SENTINEL_API_KEY:-sentinel_ops_key_2026}
+    volumes:
+      - monolith_db:/app/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  client:
+    build: ./client
+    container_name: monolith-web
+    ports:
+      - "8080:80"
+    depends_on:
+      server:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  monolith_db:

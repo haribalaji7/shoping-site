@@ -28,7 +28,20 @@ const opsState = {
   latencies: []
 };
 
+const opsLogs = [];
+function recordOpsLog(level, message, service = 'monolith-commerce-api') {
+  opsLogs.unshift({
+    id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: new Date().toTimeString().slice(0, 8),
+    level,
+    service,
+    message
+  });
+  if (opsLogs.length > 100) opsLogs.pop();
+}
+
 function recordTelemetry(service, level, eventType, message, latencyMs = 0, statusCode = 200) {
+  recordOpsLog(level, `[${eventType}] ${message}`, service);
   try {
     db.prepare(`
       INSERT INTO telemetry_events (id, service, level, event_type, message, latency_ms, status_code, created_at)
@@ -146,19 +159,31 @@ app.get('/api/ops/health', optionalAuth, requireOps, (_req, res) => {
   });
 });
 
+app.get('/api/ops/logs', optionalAuth, requireOps, (_req, res) => {
+  res.json({ logs: opsLogs });
+});
+
 app.get('/api/ops/metrics', optionalAuth, requireOps, (_req, res) => {
   const sorted = [...opsState.latencies].sort((a, b) => a - b);
   const p95 = sorted.length ? sorted[Math.floor(sorted.length * 0.95)] : 0;
   const avg = sorted.length ? Math.round(sorted.reduce((a, b) => a + b, 0) / sorted.length) : 0;
   const mem = process.memoryUsage();
+  const ordersCount = db.prepare('SELECT COUNT(*) as c FROM orders').get().c;
+  const errorRatePct = opsState.totalRequests ? Number(((opsState.errorRequests / opsState.totalRequests) * 100).toFixed(2)) : 0;
   const recentTelemetry = db.prepare('SELECT id, service, level, event_type, message, latency_ms, status_code, created_at FROM telemetry_events ORDER BY created_at DESC LIMIT 25').all();
 
   res.json({
     totalRequests: opsState.totalRequests,
     errorRequests: opsState.errorRequests,
-    errorRate: opsState.totalRequests ? Number(((opsState.errorRequests / opsState.totalRequests) * 100).toFixed(2)) : 0,
+    errorRate: errorRatePct,
+    errorRatePct,
     avgLatencyMs: avg,
+    latencyMs: avg,
     p95LatencyMs: p95,
+    ordersCount,
+    rps: Number((opsState.totalRequests / Math.max(1, process.uptime())).toFixed(2)),
+    cpuPct: Number((os.loadavg()[0] * 10).toFixed(1)),
+    memoryPct: Number(((mem.heapUsed / mem.heapTotal) * 100).toFixed(1)),
     checkoutFailures: opsState.checkoutFailures,
     inventoryErrors: opsState.inventoryErrors,
     memoryRssMb: Math.round(mem.rss / 1024 / 1024),
@@ -539,6 +564,7 @@ app.post('/api/orders', optionalAuth, (req, res) => {
     );
 
     db.exec('COMMIT');
+    recordOpsLog('info', `Order placed: ${orderNumber} total=$${total}`);
     res.status(201).json({ id: orderId, order_number: orderNumber, total, payment_status: 'pending', status: 'placed' });
   } catch (err) {
     db.exec('ROLLBACK');
