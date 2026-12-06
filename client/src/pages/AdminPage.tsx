@@ -345,6 +345,12 @@ export function AdminPage() {
               <button onClick={() => triggerChaos('degraded_version')} className="px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-red-300 hover:bg-zinc-800">
                 Simulate Bad Deployment
               </button>
+              <button onClick={() => triggerChaos('traffic_spike')} className="px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-amber-300 hover:bg-zinc-800">
+                Simulate Traffic Spike
+              </button>
+              <button onClick={() => triggerRecover('scale_up')} className="px-3 py-2 rounded-lg bg-sky-500/20 border border-sky-500/40 text-xs text-sky-300 hover:bg-sky-500/30">
+                Scale Up Replicas ({opsMetrics.replicas ?? 1}/{opsMetrics.maxReplicas ?? 5})
+              </button>
               <button onClick={() => triggerRecover('rollback_version')} className="px-3 py-2 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-xs text-emerald-300 hover:bg-emerald-500/30">
                 Sentinel Rollback & Recover
               </button>

@@ -21,6 +21,9 @@ const opsState = {
   dbLatencyMs: 0,
   paymentOutage: false,
   degradedVersion: false,
+  trafficSpike: false,
+  replicas: 1,
+  maxReplicas: 5,
   totalRequests: 0,
   errorRequests: 0,
   checkoutFailures: 0,
@@ -184,11 +187,14 @@ app.get('/api/ops/metrics', optionalAuth, requireOps, (_req, res) => {
     errorRate: errorRatePct,
     errorRatePct,
     avgLatencyMs: avg,
-    latencyMs: avg,
+    latencyMs: opsState.trafficSpike ? Math.max(avg, Math.round(320 / opsState.replicas)) : avg,
     p95LatencyMs: p95,
     ordersCount,
-    rps: Number((opsState.totalRequests / Math.max(1, process.uptime())).toFixed(2)),
-    cpuPct: Number((os.loadavg()[0] * 10).toFixed(1)),
+    replicas: opsState.replicas,
+    maxReplicas: opsState.maxReplicas,
+    trafficSpike: opsState.trafficSpike,
+    rps: opsState.trafficSpike ? Number((145 / opsState.replicas).toFixed(1)) : Number((opsState.totalRequests / Math.max(1, process.uptime())).toFixed(2)),
+    cpuPct: opsState.trafficSpike ? Math.min(98, Math.round(92 / opsState.replicas)) : Number((os.loadavg()[0] * 10).toFixed(1)),
     memoryPct: Number(((mem.heapUsed / mem.heapTotal) * 100).toFixed(1)),
     checkoutFailures: opsState.checkoutFailures,
     inventoryErrors: opsState.inventoryErrors,
@@ -215,10 +221,15 @@ app.post('/api/ops/chaos', optionalAuth, requireOps, (req, res) => {
     opsState.degradedVersion = true;
     opsState.version = '2.4.2-rc-bad';
     recordTelemetry('deployment', 'error', 'chaos_bad_deploy', 'Deployed unhealthy version 2.4.2-rc-bad', 0, 503);
+  } else if (scenario === 'traffic_spike') {
+    opsState.trafficSpike = true;
+    recordTelemetry('traffic', 'warn', 'chaos_traffic_spike', `Flash-sale traffic spike detected (replicas=${opsState.replicas}/${opsState.maxReplicas})`, 320, 200);
   } else if (scenario === 'reset') {
     opsState.dbLatencyMs = 0;
     opsState.paymentOutage = false;
     opsState.degradedVersion = false;
+    opsState.trafficSpike = false;
+    opsState.replicas = 1;
     opsState.version = '2.4.1';
     recordTelemetry('ops', 'info', 'chaos_reset', 'All chaos scenarios cleared', 0, 200);
   } else {
@@ -229,18 +240,30 @@ app.post('/api/ops/chaos', optionalAuth, requireOps, (req, res) => {
 
 app.post('/api/ops/recover', optionalAuth, requireOps, (req, res) => {
   const { action } = req.body;
-  const allowlisted = ['reset_chaos', 'rollback_version', 'verify_health'];
+  const allowlisted = ['reset_chaos', 'rollback_version', 'verify_health', 'scale_up', 'scale_down'];
   if (!allowlisted.includes(action)) {
     return res.status(400).json({ error: 'Action not in Sentinel allowlist' });
+  }
+  if (action === 'scale_up') {
+    if (opsState.replicas < opsState.maxReplicas) opsState.replicas++;
+    recordTelemetry('sentinel_scaling', 'info', 'scale_up', `Sentinel scaled replicas to ${opsState.replicas}/${opsState.maxReplicas}`, 0, 200);
+    return res.json({ ok: true, action, replicas: opsState.replicas, maxReplicas: opsState.maxReplicas, status: 'healthy' });
+  }
+  if (action === 'scale_down') {
+    if (opsState.replicas > 1) opsState.replicas--;
+    recordTelemetry('sentinel_scaling', 'info', 'scale_down', `Sentinel scaled down replicas to ${opsState.replicas}/${opsState.maxReplicas}`, 0, 200);
+    return res.json({ ok: true, action, replicas: opsState.replicas, maxReplicas: opsState.maxReplicas, status: 'healthy' });
   }
   if (action === 'reset_chaos' || action === 'rollback_version') {
     opsState.dbLatencyMs = 0;
     opsState.paymentOutage = false;
     opsState.degradedVersion = false;
+    opsState.trafficSpike = false;
+    opsState.replicas = 1;
     opsState.version = '2.4.1';
     recordTelemetry('sentinel_recovery', 'info', action, `Executed allowlisted recovery: ${action}`, 0, 200);
   }
-  res.json({ ok: true, action, version: opsState.version, status: 'healthy' });
+  res.json({ ok: true, action, version: opsState.version, replicas: opsState.replicas, status: 'healthy' });
 });
 
 // ==========================================
